@@ -1,0 +1,821 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>GYMTRACKER ∞ ELITE 3D — by Luis</title>
+
+<!-- Tailwind -->
+<link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<!-- Three.js + GLTFLoader (para 3D) -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/examples/js/controls/OrbitControls.js"></script>
+
+<style>
+  :root{--brand1:#ec4899;--brand2:#8b5cf6;}
+  body{font-family: ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,'Helvetica Neue',Arial;transition:background .3s,color .3s}
+  .dark-mode{background:#0f172a;color:#e5e7eb}
+  .card{transition:transform .25s, box-shadow .25s}
+  .card:hover{transform:translateY(-1px);box-shadow:0 14px 30px rgba(0,0,0,.12)}
+  .tab-active{background:linear-gradient(90deg,var(--brand1),var(--brand2));color:#fff}
+  .btn-primary{background:linear-gradient(90deg,var(--brand1),var(--brand2));color:#fff}
+  .badge{font-size:.72rem;background:#f3f4f6;border-radius:999px;padding:.15rem .5rem}
+  .kpi{border-left:6px solid var(--brand1)}
+  /* Fallback 2D mini animaciones */
+  .lift-anim #bar{transform-origin:50% 50%;animation:barUpDown 2s ease-in-out infinite}
+  @keyframes barUpDown{0%{transform:translateY(0)}50%{transform:translateY(-18px)}100%{transform:translateY(0)}}
+  .squat-anim #hip{transform-origin:60px 70px;animation:squatDepth 2s ease-in-out infinite}
+  @keyframes squatDepth{0%{transform:translateY(0)}50%{transform:translateY(12px)}100%{transform:translateY(0)}}
+  .plank-anim #core{opacity:.6;animation:corePulse 1.5s ease-in-out infinite}
+  @keyframes corePulse{0%{opacity:.6}50%{opacity:1}100%{opacity:.6}}
+  /* Drag */
+  .draggable{cursor:grab}
+  .drag-over{outline:2px dashed var(--brand2);outline-offset:4px}
+  canvas.webgl{width:100%;height:320px;display:block;border-radius:.75rem;background:#0b1020}
+</style>
+</head>
+<body class="bg-gradient-to-br from-pink-50 via-purple-50 to-blue-50 min-h-screen">
+
+<div class="flex flex-col md:flex-row">
+  <!-- Sidebar -->
+  <aside class="md:w-72 bg-white dark:bg-gray-900 shadow-xl p-6">
+    <h1 class="text-2xl font-extrabold text-pink-600 mb-1 text-center">🏋️‍♀️ GYMTRACKER ∞ ELITE 3D</h1>
+    <p class="text-xs text-center text-gray-500 dark:text-gray-400 mb-4">de Luis • 3D • offline-ready</p>
+
+    <nav class="space-y-2">
+      <button class="tab w-full py-2 rounded-lg" data-tab="dashboard">Dashboard</button>
+      <button class="tab w-full py-2 rounded-lg" data-tab="rutina">Rutina</button>
+      <button class="tab w-full py-2 rounded-lg" data-tab="biblioteca">Biblioteca</button>
+      <button class="tab w-full py-2 rounded-lg" data-tab="progreso">Progreso</button>
+      <button class="tab w-full py-2 rounded-lg" data-tab="perfil">Perfil</button>
+      <button class="tab w-full py-2 rounded-lg" data-tab="nutricion">Nutrición</button>
+    </nav>
+
+    <hr class="my-4">
+    <div class="space-y-2">
+      <button id="toggleDark" class="w-full bg-gray-200 py-2 rounded-lg">🌙 Modo oscuro</button>
+      <div class="flex gap-2">
+        <button id="exportCSV" class="flex-1 btn-primary py-2 rounded-lg">📥 CSV</button>
+        <button id="backupJSON" class="flex-1 bg-gray-800 text-white py-2 rounded-lg">⤓ Backup</button>
+      </div>
+      <label class="block text-xs text-gray-500">Restaurar backup (JSON)
+        <input id="restoreJSON" type="file" accept="application/json" class="w-full mt-1 text-xs"/>
+      </label>
+    </div>
+
+    <div class="mt-4 text-xs text-gray-500 dark:text-gray-400">
+      <p>💾 Todo se guarda en tu navegador (localStorage).</p>
+      <p>🧠 IA de reglas para rutinas y nutrición según IMC/objetivo.</p>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="flex-1 p-6 space-y-6">
+
+    <!-- DASHBOARD -->
+    <section id="tab-dashboard" class="hidden">
+      <div class="grid md:grid-cols-4 gap-4">
+        <div class="card bg-white dark:bg-gray-900 p-5 rounded-xl kpi">
+          <div class="text-sm text-gray-500 dark:text-gray-400">IMC</div>
+          <div id="kpiIMC" class="text-3xl font-bold">—</div>
+          <div id="kpiIMCState" class="text-xs mt-1 text-gray-500">—</div>
+        </div>
+        <div class="card bg-white dark:bg-gray-900 p-5 rounded-xl kpi">
+          <div class="text-sm text-gray-500 dark:text-gray-400">% Grasa</div>
+          <div id="kpiFat" class="text-3xl font-bold">—</div>
+          <div class="text-xs mt-1 text-gray-500">último registro</div>
+        </div>
+        <div class="card bg-white dark:bg-gray-900 p-5 rounded-xl kpi">
+          <div class="text-sm text-gray-500 dark:text-gray-400">Volumen semanal</div>
+          <div id="kpiVolume" class="text-3xl font-bold">0</div>
+          <div class="text-xs mt-1 text-gray-500">sets totales</div>
+        </div>
+        <div class="card bg-white dark:bg-gray-900 p-5 rounded-xl kpi">
+          <div class="text-sm text-gray-500 dark:text-gray-400">Adherencia</div>
+          <div id="kpiAdherence" class="text-3xl font-bold">0%</div>
+          <div class="text-xs mt-1 text-gray-500">sesiones completadas</div>
+        </div>
+      </div>
+
+      <div class="grid md:grid-cols-2 gap-6">
+        <div class="card bg-white dark:bg-gray-900 p-6 rounded-xl">
+          <h3 class="text-lg font-bold mb-3">📈 Peso & IMC</h3>
+          <canvas id="chartBody"></canvas>
+        </div>
+        <div class="card bg-white dark:bg-gray-900 p-6 rounded-xl">
+          <h3 class="text-lg font-bold mb-3">💪 Volumen por grupo muscular</h3>
+          <canvas id="chartVolume"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- RUTINA -->
+    <section id="tab-rutina" class="hidden">
+      <div class="flex flex-wrap items-center gap-3">
+        <div>
+          <label class="text-xs block">Unidad</label>
+          <select id="unitSelect" class="border p-2 rounded">
+            <option value="kg">kg</option><option value="lb">lb</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs block">Fecha</label>
+          <input id="sessionDate" type="date" class="border p-2 rounded"/>
+        </div>
+        <div>
+          <label class="text-xs block">Descanso (seg)</label>
+          <input id="restSec" type="number" value="75" class="border p-2 rounded w-28"/>
+        </div>
+        <button id="startTimer" class="btn-primary px-4 py-2 rounded-lg">⏱ Iniciar descanso</button>
+        <span id="timerLabel" class="text-sm badge">Listo</span>
+        <button id="clearDay" class="bg-red-600 text-white px-3 py-2 rounded-lg ml-auto">Limpiar día</button>
+      </div>
+
+      <div class="mt-4 flex gap-2 overflow-x-auto pb-2">
+        <button class="day-btn badge px-3 py-1 tab-active" data-day="1">Día 1</button>
+        <button class="day-btn badge px-3 py-1" data-day="2">Día 2</button>
+        <button class="day-btn badge px-3 py-1" data-day="3">Día 3</button>
+        <button class="day-btn badge px-3 py-1" data-day="4">Día 4</button>
+        <button class="day-btn badge px-3 py-1" data-day="5">Día 5</button>
+      </div>
+
+      <div class="grid md:grid-cols-2 gap-4">
+        <div class="card bg-white dark:bg-gray-900 p-4 rounded-xl">
+          <h3 class="font-bold mb-2">Plan del día <span id="dayName" class="badge">Día 1</span></h3>
+          <div id="dayList" class="space-y-3 min-h-[120px] p-2 rounded bg-gray-50 dark:bg-gray-800"></div>
+        </div>
+        <div class="card bg-white dark:bg-gray-900 p-4 rounded-xl">
+          <div class="flex items-center gap-2">
+            <h3 class="font-bold">Agregar desde biblioteca (con 3D)</h3>
+            <input id="libSearch" placeholder="Buscar ejercicio..." class="ml-auto border p-2 rounded w-48"/>
+          </div>
+          <div id="libMini" class="mt-3 grid grid-cols-1 gap-2 max-h-96 overflow-auto"></div>
+        </div>
+      </div>
+
+      <div class="card bg-white dark:bg-gray-900 p-4 rounded-xl">
+        <h3 class="font-bold mb-2">Notas</h3>
+        <textarea id="dayNotes" rows="3" class="w-full border p-3 rounded" placeholder="Cómo te sentiste, técnica, dolores, ajustes..."></textarea>
+      </div>
+    </section>
+
+    <!-- BIBLIOTECA -->
+    <section id="tab-biblioteca" class="hidden">
+      <div class="flex flex-wrap gap-2 items-end">
+        <div>
+          <label class="block text-xs">Grupo</label>
+          <select id="filterGroup" class="border p-2 rounded">
+            <option value="">Todos</option>
+            <option>Glúteos</option><option>Piernas</option><option>Espalda</option>
+            <option>Hombros</option><option>Brazos</option><option>Core</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-xs">Equipo</label>
+          <select id="filterEquip" class="border p-2 rounded">
+            <option value="">Todos</option>
+            <option>Barra</option><option>Mancuernas</option><option>Máquina</option>
+            <option>Peso corporal</option><option>Polea</option>
+          </select>
+        </div>
+        <div class="flex-1">
+          <label class="block text-xs">Buscar</label>
+          <input id="filterQuery" class="border p-2 rounded w-full" placeholder="Nombre, técnica...">
+        </div>
+      </div>
+      <div id="libList" class="grid md:grid-cols-3 gap-4 mt-4"></div>
+    </section>
+
+    <!-- PROGRESO -->
+    <section id="tab-progreso" class="hidden">
+      <div class="grid md:grid-cols-2 gap-6">
+        <div class="card bg-white dark:bg-gray-900 p-6 rounded-xl">
+          <h3 class="font-bold mb-3">📆 Adherencia semanal</h3>
+          <canvas id="chartAdherence"></canvas>
+        </div>
+        <div class="card bg-white dark:bg-gray-900 p-6 rounded-xl">
+          <h3 class="font-bold mb-3">📊 Tendencia de cargas</h3>
+          <canvas id="chartLoads"></canvas>
+        </div>
+      </div>
+    </section>
+
+    <!-- PERFIL -->
+    <section id="tab-perfil" class="hidden">
+      <div class="card bg-white dark:bg-gray-900 p-6 rounded-xl">
+        <h3 class="text-xl font-bold mb-3">👤 Datos corporales</h3>
+        <div class="grid md:grid-cols-5 gap-3">
+          <input id="peso" type="number" placeholder="Peso (kg)" class="border p-2 rounded">
+          <input id="altura" type="number" placeholder="Altura (cm)" class="border p-2 rounded">
+          <input id="grasa" type="number" placeholder="% Grasa" class="border p-2 rounded">
+          <input id="cintura" type="number" placeholder="Cintura (cm)" class="border p-2 rounded">
+          <button id="calcIMC" class="btn-primary rounded px-4 py-2">Calcular IMC y objetivos</button>
+        </div>
+
+        <div class="mt-4">
+          <label class="block text-sm font-semibold mb-1">🎯 Objetivos</label>
+          <div id="goals" class="flex flex-wrap gap-2">
+            <!-- se llenan desde JS -->
+          </div>
+          <button id="genPrograms" class="mt-3 bg-gray-800 text-white px-4 py-2 rounded">Generar Rutinas + Plan Nutricional</button>
+        </div>
+
+        <p id="imcResultado" class="mt-4 font-semibold">IMC: —</p>
+      </div>
+    </section>
+
+    <!-- NUTRICIÓN -->
+    <section id="tab-nutricion" class="hidden">
+      <div class="card bg-white dark:bg-gray-900 p-6 rounded-xl">
+        <h3 class="text-xl font-bold mb-3">🍽️ Plan Nutricional Personalizado</h3>
+        <div id="nutritionPlan" class="space-y-2 text-sm"></div>
+        <p class="text-xs text-gray-500 mt-3">⚠️ Nota: Esto no reemplaza asesoría médica/nutricional. Ajusta según tolerancia, salud y preferencias.</p>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<!-- MODAL: EJERCICIO 3D -->
+<div id="modal" class="fixed inset-0 hidden items-center justify-center bg-black bg-opacity-40 p-4">
+  <div class="bg-white dark:bg-gray-900 rounded-xl max-w-4xl w-full p-5 relative">
+    <button id="modalClose" class="absolute right-3 top-3 text-gray-500">✕</button>
+    <h3 id="mTitle" class="text-xl font-bold"></h3>
+
+    <div class="grid md:grid-cols-2 gap-4 mt-3">
+      <div class="rounded overflow-hidden">
+        <canvas id="threeCanvas" class="webgl"></canvas>
+        <div id="threeFallback" class="hidden bg-gray-50 dark:bg-gray-800 rounded p-3">
+          <!-- Fallback 2D -->
+          <div id="fallbackSvg"></div>
+        </div>
+      </div>
+      <div>
+        <div class="mb-2"><span class="badge">Grupo</span> <span id="mGroup" class="font-medium"></span></div>
+        <div class="mb-2"><span class="badge">Equipo</span> <span id="mEquip" class="font-medium"></span></div>
+        <div class="mb-2"><span class="badge">Técnica</span>
+          <ul id="mCues" class="list-disc ml-6 text-sm mt-1"></ul>
+        </div>
+        <div class="mb-2"><span class="badge">Errores comunes</span>
+          <ul id="mMistakes" class="list-disc ml-6 text-sm mt-1"></ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-3">
+      <label class="text-xs">Series x Reps y carga:</label>
+      <div class="grid grid-cols-3 gap-2 mt-1">
+        <input id="mSets" class="border p-2 rounded" placeholder="Series" value="4">
+        <input id="mReps" class="border p-2 rounded" placeholder="Reps" value="10">
+        <input id="mLoad" class="border p-2 rounded" placeholder="Carga">
+      </div>
+      <button id="addToDay" class="mt-3 btn-primary px-4 py-2 rounded">Agregar al día actual</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/* =======================
+   MODELOS DE DATOS
+======================= */
+const DEFAULT = {
+  profile: {
+    unit:'kg', height:null, lastWeight:null, lastFat:null, waist:null,
+    weightLogs:[], fatLogs:[],
+    goals:{ hypertrofia:false, perdida:false, fuerza:false, potencia:false, resistencia:false, movilidad:false }
+  },
+  sessions:{ 1:{date:'',notes:'',items:[]},2:{date:'',notes:'',items:[]},3:{date:'',notes:'',items:[]},4:{date:'',notes:'',items:[]},5:{date:'',notes:'',items:[]} },
+  adherence:[0,0,0,0,0,0,0], // dom..sab
+  loadsTrend:[]
+};
+let DB = JSON.parse(localStorage.getItem('GYM_ELITE_DB_3D')||'null') || structuredClone(DEFAULT);
+function save(){ localStorage.setItem('GYM_ELITE_DB_3D', JSON.stringify(DB)); }
+
+/* =======================
+   LIBRERÍA EJERCICIOS (3D)
+   model: ruta .glb (colócala en /assets/models/)
+======================= */
+const EXER_LIB = [
+  { id:'hipthrust', name:'Hip Thrust', group:'Glúteos', equip:'Barra', model:'assets/models/hipthrust.glb',
+    cues:['Barra sobre caderas','Mentón hacia el pecho','Talones firmes','No hiperextender'],
+    mistakes:['Arqueo lumbar','Mirar al frente','Recorrido excesivo'],
+    svg:`<svg class="lift-anim" viewBox="0 0 140 100" width="100%" height="140">
+      <rect id="bar" x="20" y="30" width="100" height="6" rx="3" fill="#555"/>
+      <circle cx="25" cy="33" r="8" fill="#777"/><circle cx="115" cy="33" r="8" fill="#777"/>
+      <circle cx="70" cy="70" r="10" fill="#ff5fa3"/><rect x="60" y="80" width="20" height="6" rx="3" fill="#333"/>
+    </svg>` },
+  { id:'rdl', name:'Peso Muerto Rumano', group:'Piernas', equip:'Barra', model:'assets/models/rdl.glb',
+    cues:['Rodillas suaves','Cadera atrás','Barra pegada','Espalda neutra'],
+    mistakes:['Espalda en flexión','Barra separada','Exceso rango'],
+    svg:`<svg class="lift-anim" viewBox="0 0 140 100" width="100%" height="140">
+      <rect id="bar" x="20" y="60" width="100" height="6" rx="3" fill="#555"/>
+      <circle cx="25" cy="63" r="8" fill="#777"/><circle cx="115" cy="63" r="8" fill="#777"/>
+      <rect x="66" y="20" width="8" height="40" fill="#ff5fa3"/><rect x="60" y="60" width="8" height="30" fill="#222"/><rect x="72" y="60" width="8" height="30" fill="#222"/>
+    </svg>` },
+  { id:'squat', name:'Sentadilla', group:'Piernas', equip:'Barra', model:'assets/models/squat.glb',
+    cues:['Pies ancho hombros','Rodillas alineadas','Profundidad controlada','Pecho abierto'],
+    mistakes:['Valgo de rodilla','Talones se elevan','Flexión lumbar'],
+    svg:`<svg class="squat-anim" viewBox="0 0 140 100" width="100%" height="140">
+      <rect x="20" y="20" width="100" height="6" rx="3" fill="#555"/>
+      <circle cx="25" cy="23" r="8" fill="#777"/><circle cx="115" cy="23" r="8" fill="#777"/>
+      <circle id="hip" cx="60" cy="70" r="10" fill="#ff5fa3"/><rect x="56" y="40" width="8" height="30" fill="#ff5fa3"/>
+      <rect x="50" y="70" width="8" height="24" fill="#222"/><rect x="68" y="70" width="8" height="24" fill="#222"/>
+    </svg>` },
+  { id:'latpulldown', name:'Jalón Abierto', group:'Espalda', equip:'Máquina', model:'assets/models/latpulldown.glb',
+    cues:['Escápulas deprimidas','Tira al pecho alto','Codos abajo','Control excéntrico'],
+    mistakes:['Balance','Tirar con bíceps','Bajar demasiado'],
+    svg:`<svg viewBox="0 0 140 100" width="100%" height="140">
+      <rect x="40" y="15" width="60" height="4" fill="#555"/><rect x="65" y="20" width="10" height="35" fill="#aaa"/>
+      <circle cx="70" cy="65" r="12" fill="#ff5fa3"/><rect x="66" y="77" width="8" height="18" fill="#333"/>
+    </svg>` },
+  { id:'shoulderpress', name:'Press Militar Mancuernas', group:'Hombros', equip:'Mancuernas', model:'assets/models/shoulderpress.glb',
+    cues:['Core activo','Antebrazos verticales','No bloquear codos','Rango controlado'],
+    mistakes:['Arqueo lumbar','Codos muy abiertos','Golpear arriba'],
+    svg:`<svg viewBox="0 0 140 100" width="100%" height="140">
+      <circle cx="70" cy="55" r="10" fill="#ff5fa3"/><rect x="65" y="65" width="10" height="18" fill="#ff5fa3"/>
+      <rect x="50" y="40" width="8" height="18" fill="#555"/><rect x="82" y="40" width="8" height="18" fill="#555"/>
+      <rect x="48" y="38" width="12" height="6" fill="#777"/><rect x="80" y="38" width="12" height="6" fill="#777"/>
+    </svg>` },
+  { id:'plank', name:'Plancha', group:'Core', equip:'Peso corporal', model:'assets/models/plank.glb',
+    cues:['Línea recta','Glúteos activos','Respira','Mirada al suelo'],
+    mistakes:['Cadera alta/baja','Tensión sólo hombros','Bloquear rodillas'],
+    svg:`<svg class="plank-anim" viewBox="0 0 140 100" width="100%" height="140">
+      <rect id="core" x="30" y="55" width="80" height="6" rx="3" fill="#ff5fa3"/>
+      <rect x="30" y="60" width="10" height="6" fill="#333"/><rect x="100" y="60" width="10" height="6" fill="#333"/>
+    </svg>` }
+];
+
+/* =======================
+   UTILIDADES
+======================= */
+const $ = s=>document.querySelector(s);
+const $$ = s=>Array.from(document.querySelectorAll(s));
+function kgToLb(kg){return kg*2.20462} function lbToKg(lb){return lb/2.20462}
+function nowISO(){return new Date().toISOString().slice(0,10)}
+function imcFrom(weightKg,heightCm){if(!weightKg||!heightCm)return null;const m=heightCm/100;return +(weightKg/(m*m)).toFixed(2)}
+function imcState(imc){if(!imc)return '—'; if(imc<18.5)return'Bajo peso'; if(imc<25)return'Normal'; if(imc<30)return'Sobrepeso'; return'Obesidad'}
+function fmt(n){return Number.isFinite(n)?(Math.round(n*10)/10):0}
+
+/* =======================
+   TABS + DARK
+======================= */
+function initTabs(){
+  $$('.tab').forEach(b=>{
+    b.addEventListener('click',()=>{
+      $$('.tab').forEach(x=>x.classList.remove('tab-active'));
+      b.classList.add('tab-active');
+      ['dashboard','rutina','biblioteca','progreso','perfil','nutricion'].forEach(id=>{
+        $('#tab-'+id).classList.toggle('hidden', id!==b.dataset.tab);
+      });
+      if(b.dataset.tab==='dashboard') drawDashboard();
+      if(b.dataset.tab==='biblioteca') renderLibrary();
+      if(b.dataset.tab==='rutina'){ renderDay(); renderMiniLib(''); }
+      if(b.dataset.tab==='progreso') drawProgress();
+    });
+  });
+  document.querySelector('.tab[data-tab="dashboard"]').classList.add('tab-active');
+  $('#tab-dashboard').classList.remove('hidden');
+}
+$('#toggleDark').addEventListener('click',()=> document.body.classList.toggle('dark-mode'));
+
+/* =======================
+   DASHBOARD
+======================= */
+let chartBody, chartVolume;
+function updateKPIs(){
+  const lastW = DB.profile.weightLogs.at(-1)?.v || DB.profile.lastWeight;
+  const H = DB.profile.height;
+  const lastF = DB.profile.fatLogs.at(-1)?.v || DB.profile.lastFat;
+  const IMC = imcFrom(lastW,H);
+  $('#kpiIMC').textContent = IMC ?? '—';
+  $('#kpiIMCState').textContent = imcState(IMC);
+  $('#kpiFat').textContent = lastF ? lastF+'%' : '—';
+  let vol=0, sessionsDone=0;
+  Object.values(DB.sessions).forEach(s=>{
+    vol += s.items.reduce((acc,it)=> acc + (+it.sets||0), 0);
+    if(s.items.length>0) sessionsDone++;
+  });
+  $('#kpiVolume').textContent = vol;
+  $('#kpiAdherence').textContent = Math.round((sessionsDone/5)*100)+'%';
+}
+function drawDashboard(){
+  updateKPIs();
+  const ctx1 = $('#chartBody').getContext('2d');
+  const ctx2 = $('#chartVolume').getContext('2d');
+  if(chartBody) chartBody.destroy();
+  if(chartVolume) chartVolume.destroy();
+  const labelsW = DB.profile.weightLogs.map(x=>x.t);
+  const dataW = DB.profile.weightLogs.map(x=>x.v);
+  const dataI = DB.profile.weightLogs.map(log=> imcFrom(log.v, DB.profile.height));
+  chartBody = new Chart(ctx1,{ type:'line', data:{ labels:labelsW,
+      datasets:[{label:'Peso (kg)',data:dataW,borderColor:'#8b5cf6',fill:false,tension:.35},
+                {label:'IMC',data:dataI,borderColor:'#f59e0b',fill:false,tension:.35}]},
+      options:{plugins:{legend:{position:'bottom'}},scales:{y:{beginAtZero:false}}}});
+  // Volumen por grupo
+  const groups=['Glúteos','Piernas','Espalda','Hombros','Brazos','Core'];
+  const volByGroup = Object.fromEntries(groups.map(g=>[g,0]));
+  Object.values(DB.sessions).forEach(s=>{
+    s.items.forEach(it=>{
+      const ex=EXER_LIB.find(e=>e.id===it.id); if(ex) volByGroup[ex.group]+= (+it.sets||0);
+    });
+  });
+  chartVolume = new Chart(ctx2,{type:'radar',data:{labels:groups,datasets:[{
+    label:'Sets acumulados',data:groups.map(g=>volByGroup[g]),backgroundColor:'rgba(236,72,153,0.2)',borderColor:'#ec4899',pointBackgroundColor:'#ec4899'}]},
+    options:{scales:{r:{beginAtZero:true,suggestedMax:20}},plugins:{legend:{position:'bottom'}}});
+}
+
+/* =======================
+   RUTINA
+======================= */
+let CURRENT_DAY=1;
+function renderDay(){
+  $('#unitSelect').value = DB.profile.unit || 'kg';
+  $('#dayName').textContent = 'Día '+CURRENT_DAY;
+  $('#sessionDate').value = DB.sessions[CURRENT_DAY].date || '';
+  $('#dayNotes').value = DB.sessions[CURRENT_DAY].notes || '';
+
+  const cont = $('#dayList'); cont.innerHTML='';
+  const items = DB.sessions[CURRENT_DAY].items;
+  if(items.length===0) cont.innerHTML = `<div class="text-sm text-gray-500">Agrega ejercicios desde la biblioteca ➜</div>`;
+  items.forEach((it,idx)=>{
+    const ex = EXER_LIB.find(e=>e.id===it.id);
+    const u = DB.profile.unit || 'kg';
+    const row = document.createElement('div');
+    row.className='p-3 bg-white dark:bg-gray-700 rounded border draggable';
+    row.draggable = true;
+    row.dataset.idx = idx;
+    row.innerHTML = `
+      <div class="flex items-center gap-2">
+        <span class="font-semibold">${ex?.name||'Ejercicio'}</span>
+        <span class="badge">${ex?.group||''}</span>
+        <button class="ml-auto text-xs underline text-pink-600 view-tech" data-id="${it.id}">Técnica</button>
+      </div>
+      <div class="grid grid-cols-5 gap-2 mt-2">
+        <input class="sets border p-2 rounded" value="${it.sets||4}" placeholder="Series">
+        <input class="reps border p-2 rounded" value="${it.reps||10}" placeholder="Reps">
+        <input class="load border p-2 rounded" value="${ formatLoadForUnit(it.load) }" placeholder="Carga (${u})">
+        <input class="rir border p-2 rounded" value="${it.rir||2}" placeholder="RIR">
+        <label class="flex items-center gap-2 text-sm"><input class="done" type="checkbox" ${it.done?'checked':''}> Listo</label>
+      </div>
+      <div class="mt-2 flex gap-2">
+        <button class="saveRow bg-gray-800 text-white px-3 py-1 rounded" data-action="save">Guardar</button>
+        <button class="delRow bg-red-600 text-white px-3 py-1 rounded" data-action="del">Eliminar</button>
+      </div>
+    `;
+    cont.appendChild(row);
+  });
+}
+function formatLoadForUnit(loadKg){
+  if(!Number.isFinite(+loadKg)) return '';
+  return DB.profile.unit==='lb' ? Math.round(kgToLb(+loadKg)*10)/10 : +loadKg;
+}
+// Delegación estable (no se pierden listeners)
+$('#dayList').addEventListener('click', e=>{
+  const row = e.target.closest('.draggable'); if(!row) return;
+  const idx = +row.dataset.idx;
+  if(e.target.classList.contains('view-tech')) openModal(e.target.dataset.id);
+  if(e.target.dataset.action==='save'){
+    const sets = +row.querySelector('.sets').value||0;
+    const reps = +row.querySelector('.reps').value||0;
+    let load = row.querySelector('.load').value;
+    const rir = +row.querySelector('.rir').value||0;
+    const done = row.querySelector('.done').checked;
+    // normaliza a kg
+    if(DB.profile.unit==='lb'){ const n=parseFloat(load); load = Number.isFinite(n)? Math.round(lbToKg(n)*10)/10 : 0; }
+    else { load = parseFloat(load)||0; }
+    Object.assign(DB.sessions[CURRENT_DAY].items[idx], {sets,reps,load,rir,done});
+    if(done){
+      DB.adherence[new Date().getDay()] += 1;
+      const avg = avgDayLoad(CURRENT_DAY); if(Number.isFinite(avg)) DB.loadsTrend.push(avg);
+    }
+    save(); drawDashboard(); drawProgress();
+  }
+  if(e.target.dataset.action==='del'){
+    DB.sessions[CURRENT_DAY].items.splice(idx,1); save(); renderDay(); drawDashboard(); drawProgress();
+  }
+});
+$('#dayList').addEventListener('dragstart', ev=>{ if(!ev.target.classList.contains('draggable'))return; ev.dataTransfer.setData('text/plain', ev.target.dataset.idx); });
+$('#dayList').addEventListener('dragover', ev=>{ ev.preventDefault(); $('#dayList').classList.add('drag-over'); });
+$('#dayList').addEventListener('dragleave', ()=> $('#dayList').classList.remove('drag-over'));
+$('#dayList').addEventListener('drop', ev=>{
+  ev.preventDefault(); $('#dayList').classList.remove('drag-over');
+  const from = +ev.dataTransfer.getData('text/plain');
+  const to = Array.from($('#dayList').children).indexOf(ev.target.closest('.draggable'));
+  if(to>=0 && from!==to){ const arr=DB.sessions[CURRENT_DAY].items; const [m]=arr.splice(from,1); arr.splice(to,0,m); save(); renderDay(); }
+});
+function avgDayLoad(day){ const loads = DB.sessions[day].items.map(it=>+it.load||0).filter(v=>v>0); return loads.length?loads.reduce((a,b)=>a+b,0)/loads.length:NaN; }
+
+$('#sessionDate').addEventListener('change',e=>{ DB.sessions[CURRENT_DAY].date=e.target.value; save(); });
+$('#dayNotes').addEventListener('input',e=>{ DB.sessions[CURRENT_DAY].notes=e.target.value; save(); });
+$('#unitSelect').addEventListener('change',e=>{ DB.profile.unit=e.target.value; save(); renderDay(); });
+$('#clearDay').addEventListener('click',()=>{ if(confirm('¿Vaciar este día?')){ DB.sessions[CURRENT_DAY].items=[]; save(); renderDay(); drawDashboard(); } });
+$$('.day-btn').forEach(b=> b.addEventListener('click',()=>{ $$('.day-btn').forEach(x=>x.classList.remove('tab-active')); b.classList.add('tab-active'); CURRENT_DAY=+b.dataset.day; renderDay(); }));
+
+// Temporizador
+let restTimer=null, restLeft=0;
+$('#startTimer').addEventListener('click',()=>{
+  const secs=+$('#restSec').value||60; if(restTimer) clearInterval(restTimer);
+  restLeft=secs; $('#timerLabel').textContent=`⏳ ${restLeft}s`;
+  restTimer=setInterval(()=>{ restLeft--; $('#timerLabel').textContent=restLeft>0?`⏳ ${restLeft}s`:'✅ Listo'; if(restLeft<=0){clearInterval(restTimer);restTimer=null;}},1000);
+});
+
+/* MINI biblioteca lateral en Rutina */
+function renderMiniLib(q){
+  const box = $('#libMini'); box.innerHTML='';
+  EXER_LIB.filter(x=>!q || x.name.toLowerCase().includes(q.toLowerCase()))
+    .forEach(x=>{
+      const div=document.createElement('div');
+      div.className='p-2 border rounded flex items-center gap-2';
+      div.innerHTML=`<span class="font-medium">${x.name}</span><span class="badge">${x.group}</span>
+        <button class="ml-auto bg-gray-800 text-white px-2 py-1 rounded text-xs" data-open="${x.id}">Ver</button>`;
+      box.appendChild(div);
+    });
+  $$('#libMini [data-open]').forEach(b=> b.addEventListener('click',()=> openModal(b.dataset.open)));
+}
+$('#libSearch').addEventListener('input',e=> renderMiniLib(e.target.value));
+
+/* =======================
+   BIBLIOTECA principal
+======================= */
+function cardExercise(x){
+  return `<div class="card bg-white dark:bg-gray-900 p-4 rounded-xl">
+    <div class="flex items-start gap-2">
+      <div>
+        <div class="font-bold">${x.name}</div>
+        <div class="text-xs text-gray-500">${x.group} • ${x.equip}</div>
+      </div>
+      <button class="ml-auto text-sm underline text-pink-600" data-open="${x.id}">Técnica</button>
+    </div>
+    <div class="mt-3 bg-gray-50 dark:bg-gray-800 rounded p-2">${x.svg}</div>
+    <div class="mt-3 flex gap-2">
+      <span class="badge">Seguridad</span><span class="badge">Rango</span><span class="badge">Respiración</span>
+    </div>
+  </div>`;
+}
+function renderLibrary(){
+  const G=$('#filterGroup').value, E=$('#filterEquip').value, Q=($('#filterQuery').value||'').toLowerCase();
+  const list=EXER_LIB.filter(x=>(!G||x.group===G)&&(!E||x.equip===E)&&(!Q||x.name.toLowerCase().includes(Q)||x.cues.join(' ').toLowerCase().includes(Q)));
+  $('#libList').innerHTML=list.map(cardExercise).join('');
+  $$('#libList [data-open]').forEach(b=> b.addEventListener('click',()=> openModal(b.dataset.open)));
+}
+['#filterGroup','#filterEquip','#filterQuery'].forEach(s=> $(s).addEventListener('input', renderLibrary));
+
+/* =======================
+   MODAL 3D (THREE.JS)
+======================= */
+let renderer, scene, camera, controls, mixer, clock; let currentModel=null, currentAnim=null;
+function initThree(){
+  const canvas = $('#threeCanvas');
+  renderer = new THREE.WebGLRenderer({canvas, antialias:true, alpha:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio,2));
+  renderer.setSize(canvas.clientWidth, 320, false);
+  scene = new THREE.Scene();
+  camera = new THREE.PerspectiveCamera(45, canvas.clientWidth/320, 0.1, 100);
+  camera.position.set(0,1.6,3);
+  controls = new THREE.OrbitControls(camera, canvas);
+  controls.enableDamping=true; controls.target.set(0,1.2,0);
+  const hemi = new THREE.HemisphereLight(0xffffff,0x444444,1.1); hemi.position.set(0,20,0); scene.add(hemi);
+  const dir = new THREE.DirectionalLight(0xffffff,0.8); dir.position.set(3,10,4); scene.add(dir);
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(3,64), new THREE.MeshStandardMaterial({color:0x0a0f1d, roughness:.9, metalness:0}));
+  floor.rotation.x=-Math.PI/2; floor.position.y=0; scene.add(floor);
+  clock = new THREE.Clock();
+  animate();
+}
+function animate(){
+  requestAnimationFrame(animate);
+  const dt = clock.getDelta();
+  if(mixer) mixer.update(dt);
+  controls && controls.update();
+  renderer && renderer.render(scene,camera);
+}
+function clearThree(){
+  if(currentModel){ scene.remove(currentModel); currentModel.traverse(o=>{ if(o.geometry) o.geometry.dispose(); if(o.material){ if(Array.isArray(o.material))o.material.forEach(m=>m.dispose()); else o.material.dispose(); } }); currentModel=null; }
+  if(mixer){ mixer.stopAllAction(); mixer=null; }
+}
+function loadModel(glbPath, onOk, onErr){
+  const loader = new THREE.GLTFLoader();
+  loader.load(glbPath, (gltf)=>{
+    clearThree();
+    currentModel = gltf.scene;
+    currentModel.traverse(n=>{ if(n.isMesh){ n.castShadow=true; n.receiveShadow=true; }});
+    scene.add(currentModel);
+    // centrar y escalar
+    let box = new THREE.Box3().setFromObject(currentModel);
+    const size = box.getSize(new THREE.Vector3()).length();
+    const center = box.getCenter(new THREE.Vector3());
+    currentModel.position.x += (currentModel.position.x - center.x);
+    currentModel.position.y += (currentModel.position.y - center.y);
+    currentModel.position.z += (currentModel.position.z - center.z);
+    const scale = 2/size; currentModel.scale.setScalar(scale*3);
+    if(gltf.animations && gltf.animations.length){
+      mixer = new THREE.AnimationMixer(currentModel);
+      const clip = gltf.animations[0]; currentAnim = mixer.clipAction(clip); currentAnim.play();
+    }
+    onOk && onOk();
+  }, undefined, (err)=> onErr && onErr(err));
+}
+function showFallbackSVG(svgHtml){
+  $('#threeCanvas').classList.add('hidden');
+  $('#threeFallback').classList.remove('hidden');
+  $('#fallbackSvg').innerHTML = svgHtml;
+}
+function showThree(){
+  $('#threeFallback').classList.add('hidden');
+  $('#threeCanvas').classList.remove('hidden');
+}
+
+// Abrir modal con 3D o fallback
+function openModal(exId){
+  const ex = EXER_LIB.find(e=>e.id===exId); if(!ex) return;
+  $('#mTitle').textContent = ex.name; $('#mGroup').textContent = ex.group; $('#mEquip').textContent = ex.equip;
+  $('#mCues').innerHTML = ex.cues.map(c=>`<li>${c}</li>`).join(''); $('#mMistakes').innerHTML = ex.mistakes.map(c=>`<li>${c}</li>`).join('');
+  $('#mSets').value=4; $('#mReps').value=10; $('#mLoad').value='';
+  $('#modal').classList.remove('hidden');
+
+  // Inicializa three si no existe renderer
+  if(!renderer) initThree();
+  // intenta cargar glb relativo al repo
+  const tryPath = ex.model;
+  loadModel(tryPath, ()=>{ showThree(); }, ()=>{
+    // fallback 2D
+    showFallbackSVG(ex.svg);
+  });
+
+  $('#addToDay').onclick = ()=>{
+    const sets=+$('#mSets').value||0, reps=+$('#mReps').value||0;
+    let load=$('#mLoad').value;
+    if(DB.profile.unit==='lb'){ const n=parseFloat(load); load = Number.isFinite(n)? Math.round(lbToKg(n)*10)/10 : 0; }
+    else load=parseFloat(load)||0;
+    DB.sessions[CURRENT_DAY].items.push({ id:ex.id, sets, reps, load, rir:2, done:false });
+    save(); renderDay(); drawDashboard(); closeModal();
+  };
+}
+function closeModal(){ $('#modal').classList.add('hidden'); }
+$('#modalClose').addEventListener('click', closeModal);
+$('#modal').addEventListener('click', e=>{ if(e.target.id==='modal') closeModal(); });
+
+/* =======================
+   PROGRESO
+======================= */
+let chartAdh, chartLoads;
+function drawProgress(){
+  const ctx1=$('#chartAdherence').getContext('2d'); const ctx2=$('#chartLoads').getContext('2d');
+  if(chartAdh) chartAdh.destroy(); if(chartLoads) chartLoads.destroy();
+  chartAdh = new Chart(ctx1,{type:'bar',data:{labels:['Dom','Lun','Mar','Mié','Jue','Vie','Sáb'],datasets:[{label:'Sesiones',data:DB.adherence,backgroundColor:'#ec4899'}]},options:{scales:{y:{beginAtZero:true}},plugins:{legend:{display:false}}}});
+  chartLoads = new Chart(ctx2,{type:'line',data:{labels:DB.loadsTrend.map((_,i)=>'Sesión '+(i+1)),datasets:[{label:'Carga media (kg)',data:DB.loadsTrend,borderColor:'#8b5cf6',fill:false,tension:.35}]},options:{plugins:{legend:{position:'bottom'}},scales:{y:{beginAtZero:true}}}});
+}
+
+/* =======================
+   PERFIL + OBJETIVOS + GENERADOR
+======================= */
+const ALL_GOALS = [
+  {key:'hypertrofia', label:'Hipertrofia'},
+  {key:'perdida', label:'Pérdida de grasa'},
+  {key:'fuerza', label:'Fuerza máxima'},
+  {key:'potencia', label:'Potencia'},
+  {key:'resistencia', label:'Resistencia'},
+  {key:'movilidad', label:'Movilidad'}
+];
+function renderGoals(){
+  const box = $('#goals'); box.innerHTML='';
+  ALL_GOALS.forEach(g=>{
+    const id='goal_'+g.key;
+    const chk=document.createElement('label');
+    chk.className='flex items-center gap-2 text-sm bg-gray-100 dark:bg-gray-800 px-2 py-1 rounded';
+    chk.innerHTML=`<input type="checkbox" id="${id}" ${DB.profile.goals[g.key]?'checked':''}> ${g.label}`;
+    box.appendChild(chk);
+    chk.querySelector('input').addEventListener('change', (e)=>{ DB.profile.goals[g.key]=e.target.checked; save(); });
+  });
+}
+$('#calcIMC').addEventListener('click', ()=>{
+  const peso=parseFloat($('#peso').value)||DB.profile.lastWeight, altura=parseFloat($('#altura').value)||DB.profile.height;
+  const grasa=parseFloat($('#grasa').value)||DB.profile.lastFat, cintura=parseFloat($('#cintura').value)||DB.profile.waist;
+  if(Number.isFinite(peso)) DB.profile.lastWeight=peso;
+  if(Number.isFinite(altura)) DB.profile.height=altura;
+  if(Number.isFinite(grasa)) DB.profile.lastFat=grasa;
+  if(Number.isFinite(cintura)) DB.profile.waist=cintura;
+  const imc=imcFrom(DB.profile.lastWeight, DB.profile.height);
+  $('#imcResultado').textContent = `IMC: ${imc??'—'} (${imcState(imc)}).`;
+  // log peso
+  if(Number.isFinite(DB.profile.lastWeight)) DB.profile.weightLogs.push({t:nowISO(), v:DB.profile.lastWeight});
+  save(); drawDashboard(); renderGoals();
+});
+$('#genPrograms').addEventListener('click', ()=>{
+  const imc = imcFrom(DB.profile.lastWeight, DB.profile.height);
+  generateProgramsByIMCAndGoals(imc);
+  generateNutritionPlan(imc);
+  alert('Rutinas generadas por objetivos + plan nutricional creado (ver pestañas Rutina y Nutrición).');
+});
+
+// Genera plan del día 1..5 según objetivos
+function generateProgramsByIMCAndGoals(imc){
+  // presets por objetivo
+  const DAY = (i)=>DB.sessions[i];
+  const push = (i, id, sets, reps, loadKg=0)=> DAY(i).items.push({id, sets, reps, load:loadKg, rir:2, done:false});
+  // reset
+  for(let d=1; d<=5; d++){ DB.sessions[d].items=[]; DB.sessions[d].notes=''; DB.sessions[d].date=''; }
+  const G = DB.profile.goals;
+  // prioridad
+  if(G.hypertrofia){
+    push(1,'hipthrust',5,8); push(1,'rdl',4,8); push(1,'plank',3,45);
+    push(2,'latpulldown',4,10); push(2,'shoulderpress',4,10);
+    push(3,'squat',5,6); push(3,'rdl',3,10);
+  }
+  if(G.perdida){
+    push(4,'plank',4,45); push(4,'latpulldown',3,12); // alto gasto
+  }
+  if(G.fuerza){ push(5,'squat',5,3); push(5,'rdl',5,3); }
+  if(G.potencia){ /* placeholder: añadir saltos/barbell complex en versión extendida */ }
+  if(G.resistencia){ /* añadir circuitos */ }
+  if(G.movilidad){ /* añadir movilidad */ }
+  // ajuste por IMC
+  if(imc && imc>=25){ DAY(4).notes='Añade 15–20 min LISS post entreno.'; }
+  if(imc && imc<18.5){ DAY(2).notes='Añade 2–3 series extra por grandes grupos.'; }
+  save(); renderDay(); drawDashboard();
+}
+
+/* =======================
+   NUTRICIÓN
+======================= */
+function generateNutritionPlan(imc){
+  const w = DB.profile.lastWeight||70, h=DB.profile.height||170, fat=DB.profile.lastFat||20;
+  // kCal base estimadas (Mifflin simplificada)
+  const bmr = 10*w + 6.25*h - 5*30 + 5; // asumir 30 años varón aprox (ajústalo manual)
+  const tdee = Math.round(bmr*1.5);
+  const goals = DB.profile.goals;
+  let kcal=tdee, macro='';
+  if(goals.perdida || (imc && imc>=25)){ kcal = tdee - 400; macro='35%C / 35%P / 30%G'; }
+  else if(goals.hypertrofia){ kcal = tdee + 300; macro='45%C / 30%P / 25%G'; }
+  else if(goals.fuerza){ kcal = tdee + 150; macro='40%C / 30%P / 30%G'; }
+  else { macro='45%C / 25%P / 30%G'; }
+  // proteína 1.6–2.2 g/kg
+  const protein = Math.round(w*2.0);
+  const carbs = Math.round((kcal*0.45)/4);
+  const fatg = Math.round((kcal*0.25)/9);
+
+  const supp = [
+    'Creatina monohidratada 3–5 g/día (sin carga).',
+    'Proteína de suero 20–30 g post-entreno (o para cumplir proteína diaria).',
+    'Cafeína 3–6 mg/kg 45–60 min antes (si toleras).',
+    'Omega-3 (EPA/DHA 1–2 g/día).',
+    'Vitamina D si niveles bajos.'
+  ];
+  const timing = [
+    'Pre: carbos fáciles + algo de proteína 60–90 min antes.',
+    'Post: 20–40 g proteína + carbos complejos dentro de 2 h.',
+    'Agua + electrolitos según sudoración.'
+  ];
+
+  $('#nutritionPlan').innerHTML = `
+    <div><span class="badge">Calorías objetivo</span> <strong>${kcal} kcal/día</strong> (TDEE aprox: ${tdee})</div>
+    <div><span class="badge">Macros sugeridos</span> <strong>${macro}</strong> → aprox: <strong>${carbs} g C</strong>, <strong>${protein} g P</strong>, <strong>${fatg} g G</strong></div>
+    <div><span class="badge">Proteína mínima</span> ${protein} g/día (≈2.0 g/kg)</div>
+    <div><span class="badge">Timing</span> <ul class="list-disc ml-6">${timing.map(t=>`<li>${t}</li>`).join('')}</ul></div>
+    <div><span class="badge">Suplementos</span> <ul class="list-disc ml-6">${supp.map(s=>`<li>${s}</li>`).join('')}</ul></div>
+    <div class="mt-2 text-xs text-gray-500">Ajusta por hambre, saciedad y progreso semanal (±150–200 kcal).</div>
+  `;
+  // cambia a pestaña nutrición para ver
+  $$('.tab').forEach(x=>x.classList.remove('tab-active')); document.querySelector('.tab[data-tab="nutricion"]').classList.add('tab-active');
+  ['dashboard','rutina','biblioteca','progreso','perfil','nutricion'].forEach(id=> $('#tab-'+id).classList.toggle('hidden', id!=='nutricion'));
+}
+
+/* =======================
+   CSV + BACKUP
+======================= */
+$('#exportCSV').addEventListener('click', ()=>{
+  let csv='Día,Fecha,Ejercicio,Grupo,Series,Reps,Carga(kg),RIR,Hecho\n';
+  Object.entries(DB.sessions).forEach(([d,s])=>{
+    s.items.forEach(it=>{
+      const ex=EXER_LIB.find(e=>e.id===it.id);
+      csv+=`${d},${s.date||''},${ex?.name||''},${ex?.group||''},${it.sets||0},${it.reps||0},${it.load||0},${it.rir||0},${it.done?'Sí':'No'}\n`;
+    });
+  });
+  const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'}); const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download='gym_elite3d_sesiones.csv'; a.click();
+});
+$('#backupJSON').addEventListener('click', ()=>{
+  const blob=new Blob([JSON.stringify(DB,null,2)],{type:'application/json'}); const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob); a.download='gym_elite3d_backup.json'; a.click();
+});
+$('#restoreJSON').addEventListener('change', e=>{
+  const f=e.target.files[0]; if(!f) return; const r=new FileReader();
+  r.onload=()=>{ try{ DB=JSON.parse(r.result); save(); location.reload(); } catch(err){ alert('Backup inválido'); } };
+  r.readAsText(f);
+});
+
+/* =======================
+   BOOT
+======================= */
+function initGoalsUI(){ renderGoals(); }
+function renderMiniOnStart(){ renderMiniLib(''); }
+function renderDayHeader(){ $('#dayName').textContent='Día '+CURRENT_DAY; }
+function renderEverythingFirst(){
+  initTabs(); initThree(); drawDashboard(); renderLibrary(); renderDay(); drawProgress(); initGoalsUI(); renderMiniOnStart(); renderDayHeader();
+}
+renderEverythingFirst();
+</script>
+</body>
+</html>
